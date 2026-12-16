@@ -82,11 +82,15 @@ enum WatchCommand: Equatable {
     private static let stopPhrases = [
         "para de olhar", "pare de olhar", "parar de olhar", "pode parar de olhar", "chega de olhar",
         "para de ver", "pare de ver", "para de observar", "pare de observar", "desliga a camera",
+        "para de assistir", "pare de assistir", "chega de assistir",
         "stop watching", "stop looking",
     ]
     private static let startPhrases = [
         "fica olhando", "fique olhando", "continua olhando", "continue olhando", "fica de olho", "fique de olho",
         "fica vendo", "fica observando", "fique observando", "olha comigo", "vai olhando",
+        // Common speech-recognition slips and synonyms
+        "fico olhando", "fico vendo", "fica assistindo", "fique assistindo", "fico assistindo",
+        "continua assistindo", "continue assistindo",
         "keep watching", "keep looking", "start watching",
     ]
 
