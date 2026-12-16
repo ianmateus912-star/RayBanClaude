@@ -2,7 +2,9 @@ Read the project status first: @STAND.md
 
 # RayBan Claude – Notes for Claude Code
 
-- Language: replies, code comments, UI texts and docs in **English**.
+- Language: replies to the user (terminal and glasses) **always in Brazilian Portuguese**, even if they speak English –
+  short, natural, like a friend on the phone, answer first, explain only when asked.
+  Code comments, UI texts and docs stay in **English**.
 - No update function is planned.
 - Repo: public, https://github.com/MoinMornhart/RayBanClaude
 - TypeScript (`channel/`, `server/`): follow the rules of the *typescript-patterns-enforcer* plugin
