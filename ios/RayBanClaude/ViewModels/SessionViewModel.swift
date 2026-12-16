@@ -58,6 +58,9 @@ final class SessionViewModel: ObservableObject {
 
     @Published var codeToast: DetectedCode?
 
+    /// "Fica olhando": the camera stays on and every question gets a fresh image until "para de olhar"
+    @Published private(set) var isWatching = false
+
     let modeManager = ModeManager()
     let bridge: ClaudeBridge
     let speechManager = SpeechManager()
@@ -88,6 +91,11 @@ final class SessionViewModel: ObservableObject {
     private let followUpTimeout: TimeInterval = 8
     /// After the double tap, wait this long for the question (as after "Hey Claude")
     private let gestureListenTimeout: TimeInterval = 7
+    /// While watching, wake the camera this often – it would otherwise switch off after 15 s
+    private let watchKeepAliveInterval: UInt64 = 5_000_000_000 // 5 s
+    /// Watching ends by itself after this long (battery, and the Meta SDK leaks memory on long sessions)
+    private let watchMaxDuration: TimeInterval = 10 * 60
+    private var watchTask: Task<Void, Never>?
     /// Question for the capture button – `VisionIntent` recognizes from it that a photo is needed
     static let gesturePhotoQuestion = "What do you see?"
 
@@ -315,7 +323,7 @@ final class SessionViewModel: ObservableObject {
         }
         phoneActions.onTimerFired = { [weak self] timer in
             UINotificationFeedbackGenerator().notificationOccurred(.warning)
-            let text = timer.isAlarm ? "Alarm: \(timer.label)." : "Your timer \(timer.label) has finished."
+            let text = timer.isAlarm ? "Alarme: \(timer.label)." : "Seu timer \(timer.label) terminou."
             self?.transcript.append(TranscriptMessage(role: .system, text: "⏱ \(text)"))
             self?.speak(text, audioPath: nil)
         }
@@ -395,6 +403,7 @@ final class SessionViewModel: ObservableObject {
     }
 
     func disconnect() {
+        stopWatching(announce: false)
         speechManager.releaseMicrophone()
         speechManager.stopSpeaking()
         cameraManager.stop()
@@ -449,6 +458,7 @@ final class SessionViewModel: ObservableObject {
     // MARK: - Frame source
 
     private func switchFrameSource() {
+        stopWatching(announce: false)
         cameraManager.stop()
         rayBanManager.stop()
         frameSourceStatus = .disconnected
@@ -574,6 +584,12 @@ final class SessionViewModel: ObservableObject {
             goIdle()
             return
         }
+        // "Para de olhar" is handled right here, even while Claude is answering
+        let watchCommand = WatchCommand(text)
+        if watchCommand == .stop {
+            stopWatching(announce: true)
+            return
+        }
         guard !isProcessing else {
             notice = "Claude is still answering – wait a moment"
             goIdle()
@@ -586,6 +602,8 @@ final class SessionViewModel: ObservableObject {
             return
         }
 
+        if watchCommand == .start { startWatching() }
+
         let id = "ios-\(UUID().uuidString.prefix(8))"
         let viaChannel = currentRoute == .pc && config.connectionMode == .channel
         transcript.append(TranscriptMessage(id: id, role: .user, text: text, delivered: !viaChannel))
@@ -595,7 +613,8 @@ final class SessionViewModel: ObservableObject {
         errorMessage = nil
         goIdle() // while Claude is thinking, the app keeps responding to "Hey Claude"
         // Like Meta AI: photo only if the question needs one – otherwise the camera stays off
-        let image = VisionIntent.needsImage(text) ? await photoForQuestion() : nil
+        // While watching, every question gets a fresh image
+        let image = isWatching || VisionIntent.needsImage(text) ? await photoForQuestion() : nil
 
         if currentRoute == .direct {
             await sendDirect(text: text, image: image)
@@ -610,6 +629,39 @@ final class SessionViewModel: ObservableObject {
         } else {
             await sendViaGateway(text: text, image: image)
         }
+    }
+
+    // MARK: - Keep watching
+
+    /// Keep the camera running (glasses: wake it every few seconds) until "para de olhar" or the time limit.
+    private func startWatching() {
+        guard !isWatching else { return }
+        isWatching = true
+        transcript.append(TranscriptMessage(role: .system, text: "👁 Watching – say \"para de olhar\" to stop"))
+        let started = Date()
+        watchTask = Task { [weak self] in
+            while !Task.isCancelled {
+                guard let self else { return }
+                if Date().timeIntervalSince(started) > self.watchMaxDuration {
+                    self.stopWatching(announce: true, timedOut: true)
+                    return
+                }
+                self.activeSource.prepareCapture()
+                try? await Task.sleep(nanoseconds: self.watchKeepAliveInterval)
+            }
+        }
+    }
+
+    /// End watching – the camera then switches off by itself after its short grace period.
+    private func stopWatching(announce: Bool, timedOut: Bool = false) {
+        guard isWatching else { return }
+        isWatching = false
+        watchTask?.cancel()
+        watchTask = nil
+        transcript.append(TranscriptMessage(role: .system, text: "👁 Stopped watching"))
+        guard announce else { return }
+        speak(timedOut ? "Parei de olhar, já faz dez minutos. Se quiser, é só pedir de novo." : "Beleza, parei de olhar.",
+              audioPath: nil)
     }
 
     /// Photo for a question: iPhone viewfinder → current frame; glasses → briefly turn the camera on, take a photo, turn it off again
@@ -865,7 +917,7 @@ final class SessionViewModel: ObservableObject {
         pendingPermission = request
         UINotificationFeedbackGenerator().notificationOccurred(.warning)
         // Hands-free: read the question aloud, then answer with "yes"/"no"
-        let question = "Claude wants to run \(request.toolName). \(request.description). Allow?"
+        let question = "O Claude quer usar \(request.toolName). \(request.description). Posso?"
         speak(question, audioPath: nil)
     }
 
@@ -879,8 +931,8 @@ final class SessionViewModel: ObservableObject {
         }
     }
 
-    private static let yesWords = ["ja", "jawohl", "jo", "erlauben", "erlaube", "okay", "ok", "klar", "mach", "yes", "gerne", "anrufen", "senden", "los", "yeah", "yep", "sure", "allow", "approve", "go", "call", "send", "please", "sí", "si", "dale", "claro", "listo", "permitir", "permito", "aprobar", "llamar", "enviar", "manda", "mandá", "vale", "adelante", "bueno"]
-    private static let noWords = ["nein", "nö", "ne", "nicht", "ablehnen", "lehne", "stopp", "stop", "no", "abbrechen", "nope", "deny", "reject", "cancel", "never", "nop", "nunca", "cancelar", "cancela", "cancelá", "rechazar", "rechaza", "detente", "basta"]
+    private static let yesWords = ["ja", "jawohl", "jo", "erlauben", "erlaube", "okay", "ok", "klar", "mach", "yes", "gerne", "anrufen", "senden", "los", "yeah", "yep", "sure", "allow", "approve", "go", "call", "send", "please", "sí", "si", "dale", "claro", "listo", "permitir", "permito", "aprobar", "llamar", "enviar", "manda", "mandá", "vale", "adelante", "bueno", "sim", "pode", "isso", "beleza", "liga", "envia", "confirma", "confirmo", "fechou"]
+    private static let noWords = ["nein", "nö", "ne", "nicht", "ablehnen", "lehne", "stopp", "stop", "no", "abbrechen", "nope", "deny", "reject", "cancel", "never", "nop", "nunca", "cancelar", "cancela", "cancelá", "rechazar", "rechaza", "detente", "basta", "não", "nao", "negativo", "cancele"]
 
     /// Read "yes"/"no" from a spoken answer (nil = unclear)
     static func interpretYesNo(_ text: String) -> Bool? {

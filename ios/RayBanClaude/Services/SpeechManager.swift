@@ -179,8 +179,9 @@ final class SpeechManager: NSObject, ObservableObject {
     // MARK: Settings
 
     /// Language for recognition and voice (used to be fixed to English – German was not understood).
+    /// Always Portuguese: any other code falls back to Brazilian Portuguese.
     func setLanguage(_ code: String) {
-        languageCode = code
+        languageCode = code.hasPrefix(Self.portuguesePrefix) ? code : ClaudeConfig.defaultLanguage
         speechRecognizer = SFSpeechRecognizer(locale: Locale(identifier: code))
     }
 
@@ -419,7 +420,8 @@ final class SpeechManager: NSObject, ObservableObject {
     // MARK: Speaking
 
     /// Local speech output: ElevenLabs (if key set), otherwise the free iPhone voice.
-    func speak(_ text: String) {
+    func speak(_ rawText: String) {
+        let text = SpokenText.clean(rawText)
         stopSpeaking()
         isSpeaking = true
         if let client = elevenLabsClient {
@@ -478,24 +480,60 @@ final class SpeechManager: NSObject, ObservableObject {
 
     private func speakWithApple(_ text: String) {
         try? AudioSessionManager.shared.configureForVoiceChat()
-        let utterance = AVSpeechUtterance(string: text)
+        let utterance = AVSpeechUtterance(string: SpokenText.clean(text))
         utterance.voice = Self.bestVoice(for: languageCode)
         utterance.rate = AVSpeechUtteranceDefaultSpeechRate
+        utterance.pitchMultiplier = 1.0
+        utterance.postUtteranceDelay = 0
         appleSynthesizer.speak(utterance)
     }
 
-    /// Best installed voice for the language (Premium > Enhanced > Standard)
+    private static let portuguesePrefix = "pt"
+
+    /// Best installed voice for the language (Premium > Enhanced > Standard). Never an English voice:
+    /// without one for the exact code, any other Portuguese voice is used, then Brazilian Portuguese.
     private static func bestVoice(for code: String) -> AVSpeechSynthesisVoice? {
-        let voices = AVSpeechSynthesisVoice.speechVoices().filter { $0.language == code }
-        return voices.first { $0.quality == .premium }
-            ?? voices.first { $0.quality == .enhanced }
+        let all = AVSpeechSynthesisVoice.speechVoices()
+        let exact = all.filter { $0.language == code }
+        let portuguese = all.filter { $0.language.hasPrefix(portuguesePrefix) }
+        let best: ([AVSpeechSynthesisVoice]) -> AVSpeechSynthesisVoice? = { voices in
+            voices.first { $0.quality == .premium } ?? voices.first { $0.quality == .enhanced } ?? voices.first
+        }
+        return best(exact) ?? best(portuguese)
             ?? AVSpeechSynthesisVoice(language: code)
+            ?? AVSpeechSynthesisVoice(language: ClaudeConfig.defaultLanguage)
     }
 }
 
 extension SpeechManager: AVSpeechSynthesizerDelegate {
     nonisolated func speechSynthesizer(_ synthesizer: AVSpeechSynthesizer, didFinish utterance: AVSpeechUtterance) {
         Task { @MainActor in self.finishSpeaking() }
+    }
+}
+
+/// Turns a reply into plain speech: no Markdown, list markers, emojis, links or stray symbols.
+enum SpokenText {
+    /// (pattern, replacement) – applied in order
+    private static let rules: [(String, String)] = [
+        ("```[\\s\\S]*?```", " "),                 // code blocks
+        ("https?://\\S+", "o link"),                 // links are not read out
+        ("\\[([^\\]]+)\\]\\([^)]*\\)", "$1"),        // [text](url) → text
+        ("(?m)^\\s*#{1,6}\\s*", ""),                 // headings
+        ("(?m)^\\s*>\\s?", ""),                      // quotes
+        ("(?m)^\\s*([-*+•]|\\d+[.)])\\s+", ""),      // list markers
+        ("[*_`~#|]", ""),                            // emphasis, tables
+        ("\\s*(→|->|=>)\\s*", ", "),
+        ("[\\p{Extended_Pictographic}\\x{FE0F}\\x{200D}]", ""), // emojis
+        ("\\s*\\n+\\s*", ". "),                       // line breaks → sentence pause
+        ("([.!?,])\\s*\\.", "$1"),                     // no double stops after joining lines
+        ("\\s{2,}", " "),
+    ]
+
+    static func clean(_ text: String) -> String {
+        let cleaned = rules.reduce(text) { result, rule in
+            result.replacingOccurrences(of: rule.0, with: rule.1, options: .regularExpression)
+        }
+        return cleaned.trimmingCharacters(in: .whitespacesAndNewlines)
     }
 }
 

@@ -18,11 +18,12 @@ enum WakeWord {
         ["hey", "claudi"], ["hey", "klaudi"],
         ["oye", "claude"], ["oye", "claud"], ["oye", "clod"], ["oye", "claudi"], ["ey", "claude"], ["ei", "claude"], ["hola", "claude"],
         ["hi", "claude"], ["hallo", "claude"], ["hello", "claude"], ["ok", "claude"], ["okay", "claude"], ["he", "claude"], ["hei", "claude"],
+        ["oi", "claude"], ["oi", "claudi"], ["ei", "claudi"], ["ei", "claudio"], ["ei", "claudia"], ["ola", "claude"],
         ["claudi"], ["klaudi"], ["claudie"], ["klaudie"], ["clodi"], ["glaudi"],
     ]
 
     /// Helps the speech recognizer spell these words correctly
-    static let contextualStrings = ["Hey Claude", "Oye Claude", "Claude", "Claudi"]
+    static let contextualStrings = ["Hey Claude", "Ei Claude", "Oi Claude", "Oye Claude", "Claude", "Claudi"]
 
     /// Display text in the app
     static let displayName = "“Hey Claude”, “Oye Claude” or “Claudi”"
