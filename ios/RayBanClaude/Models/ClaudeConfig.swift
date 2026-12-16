@@ -67,14 +67,11 @@ struct ClaudeConfig: Codable, Equatable {
         ("de-DE", "Deutsch"), ("de-AT", "Deutsch (Österreich)"), ("de-CH", "Deutsch (Schweiz)"),
         ("en-US", "English (US)"), ("en-GB", "English (UK)"), ("fr-FR", "French"),
         ("es-MX", "Spanish (Mexico)"), ("es-US", "Spanish (US)"), ("es-ES", "Spanish (Spain)"),("it-IT", "Italian"), ("tr-TR", "Turkish"), ("pl-PL", "Polish"),
+        ("pt-BR", "Portuguese (Brazil)"), ("pt-PT", "Portuguese (Portugal)"),
     ]
 
-    static var defaultLanguage: String {
-        let preferred = Locale.preferredLanguages.first ?? "en-US"
-        return supportedLanguages.first { preferred.hasPrefix($0.code) }?.code
-            ?? supportedLanguages.first { preferred.hasPrefix(String($0.code.prefix(2))) }?.code
-            ?? "en-US"
-    }
+    /// Brazilian Portuguese is the default for speech recognition and voice, whatever the iPhone's language.
+    static let defaultLanguage = "pt-BR"
 
     private enum CodingKeys: String, CodingKey {
         case gatewayHost, remoteHost, gatewayPort, connectionMode, videoFrameInterval, videoJPEGQuality
