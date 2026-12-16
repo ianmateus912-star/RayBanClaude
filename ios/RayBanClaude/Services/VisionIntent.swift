@@ -35,6 +35,8 @@ enum VisionIntent {
         "frente a mí", "frente a mi", "en mi mano", "esto que tengo",
         "isso aqui", "isto aqui", "esse aqui", "essa aqui", "na minha frente", "na minha mão", "na minha mao",
         "o que eu vejo", "o que estou vendo", "o que eu estou vendo", "o que tô vendo",
+        "você está vendo", "voce esta vendo", "você tá vendo", "voce ta vendo", "vc tá vendo", "vc ta vendo",
+        "tá vendo isso", "ta vendo isso", "está vendo isso", "o que você vê", "o que voce ve",
     ]
 
     /// Short questions that make no sense without an image
@@ -49,6 +51,8 @@ enum VisionIntent {
         "que modelo", "es real esto", "esto es real", "se puede comer esto", "qué tipo de", "que tipo de",
         "o que é isso", "o que é isto", "o que e isso", "quem é esse", "quem é essa", "quanto custa isso",
         "que cor", "qual modelo", "é de verdade", "dá pra comer", "da pra comer",
+        "que luz é essa", "que luz e essa", "que luz é esta", "o que é essa", "o que e essa", "o que é esse",
+        "o que e esse", "o que é aquilo", "o que e aquilo", "que símbolo é esse", "que simbolo e esse",
     ]
 
     static func needsImage(_ text: String) -> Bool {

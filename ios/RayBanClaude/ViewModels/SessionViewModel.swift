@@ -614,7 +614,8 @@ final class SessionViewModel: ObservableObject {
         goIdle() // while Claude is thinking, the app keeps responding to "Hey Claude"
         // Like Meta AI: photo only if the question needs one – otherwise the camera stays off
         // While watching, every question gets a fresh image
-        let image = isWatching || VisionIntent.needsImage(text) ? await photoForQuestion() : nil
+        let fullPhoto = isWatching || VisionIntent.needsImage(text) ? await photoForQuestion() : nil
+        let image = fullPhoto.map(PhotoSize.forClaude)
 
         if currentRoute == .direct {
             await sendDirect(text: text, image: image)
@@ -733,7 +734,7 @@ final class SessionViewModel: ObservableObject {
             guard let photo = await takePhoto() else {
                 return DirectClaudeClient.ToolOutput(text: "No camera image available (glasses not ready or iPhone camera off)", isError: true)
             }
-            return DirectClaudeClient.ToolOutput(text: "Current photo", imageJPEG: photo)
+            return DirectClaudeClient.ToolOutput(text: "Current photo", imageJPEG: PhotoSize.forClaude(photo))
         case "phone_action":
             guard let kind = (input["action"] as? String).flatMap(PhoneAction.Kind.init(rawValue:)) else {
                 return DirectClaudeClient.ToolOutput(text: "Unknown action", isError: true)
@@ -851,7 +852,8 @@ final class SessionViewModel: ObservableObject {
             // Reply even without a photo – otherwise Claude waits in vain
             try await bridge.send(.init(id: "photo-\(UUID().uuidString.prefix(8))",
                                         text: photo == nil ? "(Photo not possible – camera not ready)" : "",
-                                        source: activeFrameSource, mode: modeManager.activeMode, image: photo, inReplyTo: id))
+                                        source: activeFrameSource, mode: modeManager.activeMode,
+                                        image: photo.map(PhotoSize.forClaude), inReplyTo: id))
         } catch {
             errorMessage = error.localizedDescription
         }

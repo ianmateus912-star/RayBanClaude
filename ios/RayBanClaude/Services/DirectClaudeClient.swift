@@ -41,7 +41,6 @@ final class DirectClaudeClient {
     private let maxTokens = 16_000
     private let maxUserTurns = 8
     private let maxToolRounds = 6
-    private let maxImageEdge: CGFloat = 1280
 
     private var history: [[String: Any]] = []
     private var userTurns = 0
@@ -240,19 +239,9 @@ final class DirectClaudeClient {
 
     // MARK: - Images
 
-    /// Downscales to max. 1280 px long edge – saves image tokens (cost), sufficient for text and details
+    /// Downscaled like every photo for Claude (see `PhotoSize`) – saves image tokens
     private func downscaled(_ jpeg: Data) -> Data? {
-        guard let image = UIImage(data: jpeg) else { return nil }
-        let longEdge = max(image.size.width, image.size.height)
-        guard longEdge > maxImageEdge else { return jpeg }
-        let scale = maxImageEdge / longEdge
-        let size = CGSize(width: (image.size.width * scale).rounded(), height: (image.size.height * scale).rounded())
-        let format = UIGraphicsImageRendererFormat()
-        format.scale = 1
-        let resized = UIGraphicsImageRenderer(size: size, format: format).image { _ in
-            image.draw(in: CGRect(origin: .zero, size: size))
-        }
-        return resized.jpegData(compressionQuality: 0.8)
+        PhotoSize.forClaude(jpeg)
     }
 
     // MARK: - Prompt and tools (unchanged during a history)
