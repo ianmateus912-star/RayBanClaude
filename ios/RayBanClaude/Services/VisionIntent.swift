@@ -106,3 +106,34 @@ enum WatchCommand: Equatable {
         }
     }
 }
+
+/// "Registra a casa": like keep watching, but the app also sends a photo on its own every few seconds,
+/// so Claude can keep an inventory of each room. The user says room names ("cozinha", "sala") along the way.
+enum RecordCommand: Equatable {
+    case start
+    case stop
+
+    /// Already normalized: lowercase, no accents
+    private static let stopPhrases = [
+        "para de registrar", "pare de registrar", "parar de registrar", "termina o registro", "terminar o registro",
+        "fim do registro", "acabou o registro", "encerra o registro", "para o registro", "pare o registro",
+        "stop recording",
+    ]
+    private static let startPhrases = [
+        "registra a casa", "registre a casa", "registrar a casa", "registra tudo", "registre tudo",
+        "modo registro", "comeca o registro", "comecar o registro", "inicia o registro", "faz o registro",
+        "registra os comodos", "registre os comodos", "start recording",
+    ]
+
+    init?(_ text: String) {
+        let normalized = text.folding(options: [.caseInsensitive, .diacriticInsensitive], locale: Locale(identifier: "en_US"))
+            .lowercased()
+        if Self.stopPhrases.contains(where: { normalized.contains($0) }) {
+            self = .stop
+        } else if Self.startPhrases.contains(where: { normalized.contains($0) }) {
+            self = .start
+        } else {
+            return nil
+        }
+    }
+}

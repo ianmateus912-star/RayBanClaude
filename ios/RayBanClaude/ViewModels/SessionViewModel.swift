@@ -60,6 +60,8 @@ final class SessionViewModel: ObservableObject {
 
     /// "Fica olhando": the camera stays on and every question gets a fresh image until "para de olhar"
     @Published private(set) var isWatching = false
+    /// "Registra a casa": watching plus an automatic photo every few seconds for the room records
+    @Published private(set) var isRecording = false
 
     let modeManager = ModeManager()
     let bridge: ClaudeBridge
@@ -96,6 +98,16 @@ final class SessionViewModel: ObservableObject {
     /// Watching ends by itself after this long (battery, and the Meta SDK leaks memory on long sessions)
     private let watchMaxDuration: TimeInterval = 10 * 60
     private var watchTask: Task<Void, Never>?
+    /// While recording, send a photo on its own this often
+    private let recordPhotoInterval: UInt64 = 8_000_000_000 // 8 s
+    /// Recording a whole house takes longer than a quick look
+    private let recordMaxDuration: TimeInterval = 20 * 60
+    private var recordTask: Task<Void, Never>?
+    /// Last room the user named while recording ("cozinha", "sala") – sent along with every automatic photo
+    private var currentRoom: String?
+    private var recordPhotoCount = 0
+    /// A room name is a short phrase; longer speech is a normal question
+    private let maxRoomNameWords = 4
     /// Question for the capture button – `VisionIntent` recognizes from it that a photo is needed
     static let gesturePhotoQuestion = "What do you see?"
 
@@ -585,10 +597,17 @@ final class SessionViewModel: ObservableObject {
             return
         }
         // "Para de olhar" is handled right here, even while Claude is answering
-        let watchCommand = WatchCommand(text)
+        let recordCommand = RecordCommand(text)
+        let watchCommand = recordCommand == nil ? WatchCommand(text) : nil
         if watchCommand == .stop {
+            stopRecording()
             stopWatching(announce: true)
             return
+        }
+        // "Para de registrar": stop locally, then still send it so Claude can sum up the records
+        if recordCommand == .stop {
+            stopRecording()
+            stopWatching(announce: false)
         }
         guard !isProcessing else {
             notice = "Claude is still answering – wait a moment"
@@ -603,6 +622,12 @@ final class SessionViewModel: ObservableObject {
         }
 
         if watchCommand == .start { startWatching() }
+        if recordCommand == .start {
+            startWatching()
+            startRecording()
+        } else if isRecording, recordCommand == nil, text.split(separator: " ").count <= maxRoomNameWords {
+            currentRoom = text
+        }
 
         let id = "ios-\(UUID().uuidString.prefix(8))"
         let viaChannel = currentRoute == .pc && config.connectionMode == .channel
@@ -643,7 +668,9 @@ final class SessionViewModel: ObservableObject {
         watchTask = Task { [weak self] in
             while !Task.isCancelled {
                 guard let self else { return }
-                if Date().timeIntervalSince(started) > self.watchMaxDuration {
+                let limit = self.isRecording ? self.recordMaxDuration : self.watchMaxDuration
+                if Date().timeIntervalSince(started) > limit {
+                    self.stopRecording()
                     self.stopWatching(announce: true, timedOut: true)
                     return
                 }
@@ -663,6 +690,54 @@ final class SessionViewModel: ObservableObject {
         guard announce else { return }
         speak(timedOut ? "Parei de olhar, já faz dez minutos. Se quiser, é só pedir de novo." : "Beleza, parei de olhar.",
               audioPath: nil)
+    }
+
+    // MARK: - Room records
+
+    /// Every few seconds: take a photo and send it to Claude as an automatic record (Claude files it, no spoken reply)
+    private func startRecording() {
+        guard !isRecording else { return }
+        isRecording = true
+        currentRoom = nil
+        recordPhotoCount = 0
+        transcript.append(TranscriptMessage(role: .system, text: "🏠 Recording rooms – say the room names, \"para de registrar\" to stop"))
+        recordTask = Task { [weak self] in
+            while !Task.isCancelled {
+                guard let self else { return }
+                try? await Task.sleep(nanoseconds: self.recordPhotoInterval)
+                guard !Task.isCancelled, self.isRecording else { return }
+                await self.sendRecordPhoto()
+            }
+        }
+    }
+
+    private func stopRecording() {
+        guard isRecording else { return }
+        isRecording = false
+        recordTask?.cancel()
+        recordTask = nil
+        transcript.append(TranscriptMessage(role: .system, text: "🏠 Recording stopped – \(recordPhotoCount) photos"))
+    }
+
+    /// Automatic photo – skipped while a question is being answered, so the two never fight over the camera
+    private func sendRecordPhoto() async {
+        guard !isProcessing, route == .pc, config.connectionMode == .channel,
+              let photo = await activeSource.capturePhoto() else { return }
+        recordPhotoCount += 1
+        let room = currentRoom ?? "não informado"
+        let message = ClaudeBridge.Outgoing(
+            id: "rec-\(UUID().uuidString.prefix(8))",
+            text: "[Registro automático] Cômodo: \(room). Foto \(recordPhotoCount).",
+            source: activeFrameSource,
+            mode: modeManager.activeMode,
+            image: PhotoSize.forClaude(photo)
+        )
+        do {
+            try await bridge.send(message)
+            notice = "🏠 Record photo \(recordPhotoCount) – \(room)"
+        } catch {
+            notice = "Record photo not sent – connection?"
+        }
     }
 
     /// Photo for a question: iPhone viewfinder → current frame; glasses → briefly turn the camera on, take a photo, turn it off again
